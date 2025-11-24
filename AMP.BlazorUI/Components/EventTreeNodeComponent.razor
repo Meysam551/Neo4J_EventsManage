@@ -1,0 +1,74 @@
+﻿@using System.Text.Json.Nodes
+
+@if (Node is JsonObject obj)
+{
+    <ul style="list-style-type:none; padding-left:15px;">
+        @foreach (var kv in obj)
+        {
+            var path = $"{Path}.{kv.Key}";
+            var isOpen = Opened.Contains(path);
+
+            <li>
+                <span @onclick="() => Toggle(path)" style="cursor:pointer; user-select:none;">
+                    <span style="
+                        display:inline-block;
+                        transform:rotate(@(isOpen ? "90deg" : "0deg"));
+                        transition:0.1s;
+                    ">▶</span>
+
+                    <b>@kv.Key</b>
+                </span>
+
+                @if (isOpen)
+                {
+                    <EventTreeNodeComponent Node="kv.Value" Path="@path" />
+                }
+            </li>
+        }
+    </ul>
+}
+else if (Node is JsonArray arr)
+{
+    <ul style="list-style-type:none; padding-left:15px;">
+        @for (int i = 0; i < arr.Count; i++)
+        {
+            var path = $"{Path}[{i}]";
+            var isOpen = Opened.Contains(path);
+
+            <li>
+                <span @onclick="() => Toggle(path)" style="cursor:pointer; user-select:none; margin-top:5px;">
+                    <span style="
+                        display:inline-block;
+                        transform:rotate(@(isOpen ? "90deg" : "0deg"));
+                        transition:0.1s;
+                    ">▶</span>
+
+                    <b>[ @i ]</b>
+                </span>
+
+                @if (isOpen)
+                {
+                    <EventTreeNodeComponent Node="arr[i]" Path="@path" />
+                }
+            </li>
+        }
+    </ul>
+}
+else
+{
+    <span style="color:#007acc; padding:5px; background-color:#cdcdcd; margin-left:20px">@Node</span>
+}
+
+@code {
+    [Parameter] public JsonNode? Node { get; set; }
+    [Parameter] public string Path { get; set; } = "root";
+
+    // Shared static store prevents losing collapsed state
+    static HashSet<string> Opened = new();
+
+    void Toggle(string path)
+    {
+        if (!Opened.Add(path))
+            Opened.Remove(path);
+    }
+}

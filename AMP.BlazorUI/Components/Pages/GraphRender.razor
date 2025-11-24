@@ -1,0 +1,50 @@
+﻿@page "/event-graph"
+@rendermode InteractiveServer
+@inject IMediator Mediator
+@inject IJSRuntime JS
+
+<h3 class="mb-3">Neo4j Graph Visualization</h3>
+
+@if (_loading)
+{
+    <p>Loading nodes...</p>
+}
+else if (_error is not null)
+{
+    <p class="text-danger">@_error</p>
+}
+else if (_nodes.Any())
+{
+    <div id="graph-container" style="height:600px;border:1px solid #ccc;"></div>
+}
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private IEnumerable<EventNodeDto> _nodes = new List<EventNodeDto>();
+    private IJSObjectReference? _jsModule;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Mediator.Send(new GetRecentEventsQuery(""));
+        if (result.IsError)
+        {
+            _error = result.FirstError.Description;
+        }
+        else
+        {
+            _nodes = result.Value;
+        }
+
+        _loading = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _nodes.Any())
+        {
+            _jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "/js/graph.js");
+            await _jsModule.InvokeVoidAsync("renderGraph", _nodes);
+        }
+    }
+}

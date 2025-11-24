@@ -1,0 +1,30 @@
+﻿@page "/Home"
+
+<PageTitle>Home</PageTitle>
+
+<h1>Hello, world!</h1>
+
+<div id="graph-container" style="height:600px;border:1px solid #ccc;"></div>
+
+<script>
+    export function renderGraph(graphData) {
+        const container = document.getElementById('graph-container');
+        if (!container) {
+            console.error("No element with id='graph-container'");
+            return;
+        }
+
+        const Graph = ForceGraph()(container)
+            .graphData(graphData)
+            .nodeId('id')
+            .nodeLabel(node => `${node.name} (${node.type || 'n/a'})`)
+            .nodeAutoColorBy('type')
+            .linkDirectionalParticles(2)
+            .linkDirectionalParticleSpeed(0.005)
+            .backgroundColor('#ffffff')
+            .width(container.offsetWidth)
+            .height(container.offsetHeight);
+    }
+
+</script>
+

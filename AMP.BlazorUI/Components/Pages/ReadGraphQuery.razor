@@ -1,0 +1,142 @@
+﻿@page "/readquery"
+@using AMP.Shared.enums
+@rendermode InteractiveServer
+
+<div class="row">
+    <div class="col-md-7">
+        <select class="form-select" @bind="SelectedQueryType">
+            <option value="">Select your query</option>
+            @foreach (var qt in Enum.GetValues<QueryType>())
+            {
+                <option value="@qt">@qt.ToString()</option>
+            }
+        </select>
+    </div>
+</div>
+<hr />
+<div class="row">
+    <div class="col-md-7">
+        <h3 class="mb-3">File Name :</h3>
+        <InputText @bind-Value="FileName" class="form-control"></InputText>
+    </div>
+    <div class="col-md-3">
+        <h3 class="mb-3">Minutes left :</h3>
+        <InputNumber @bind-Value="Min" class="form-control"></InputNumber>
+    </div>
+</div>
+<hr />
+<div class="row">
+    <div class="col-md-7">
+        <h3 class="mb-3">Please write/paste your Cypher Query :</h3>
+        <InputTextArea @bind-Value="QueryText" class="form-control" style="min-height:600px !important"></InputTextArea>
+    </div>
+
+    <div class="col-md-5">
+
+        @if (IsLoading)
+        {
+            <div class="text-center my-3">
+                <img src="images/Fidget-spinner.gif" alt="Loading..." style="width: 50px; height: 50px;" />
+                <div>Processing...</div>
+            </div>
+        }
+
+        @if (!string.IsNullOrEmpty(ReadedData))
+        {
+            <p class="mt-3">@ReadedData</p>
+        }
+    </div>
+</div>
+<div class="clearfix">&nbsp;</div>
+<div class="row">
+    <div class="col-md-12">
+        <button class="btn btn-info" @onclick="ExecuteCyoherQuery" > Execute query</button>
+    </div>
+</div>
+
+@code {
+    private string CypherQuery { get; set; } = string.Empty;
+    private string FileName { get; set; } = string.Empty;
+    private int Min { get; set; } = 10;
+
+    private QueryType? _selectedQueryType;
+    private QueryType? SelectedQueryType
+    {
+        get => _selectedQueryType;
+        set
+        {
+            _selectedQueryType = value;
+            OnQueryTypeChanged();   // auto-run when dropdown changes
+        }
+    }
+    private string QueryText { get; set; } = string.Empty;
+
+    private List<TimeSpan> times = new();
+    private string ReadedData = string.Empty;
+    private bool IsLoading = false;
+
+    [Inject]
+    private IExecuteCypherQueryService executeCypherQueryService { get; set; } = default!;
+
+    private async Task ExecuteCyoherQuery()
+    {
+        var result = await executeCypherQueryService.ExecuteQueryAsync(SelectedQueryType!.Value, QueryText, FileName, "", 10);
+        var a = result;
+    }
+
+    private void OnQueryTypeChanged()
+    {
+        if (SelectedQueryType is null)
+        {
+            QueryText = string.Empty;
+            return;
+        }
+
+        QueryText = SelectedQueryType switch
+        {
+            QueryType.GetAllRecentProcess => 
+                @"
+                MATCH (c:Client)-[:HAS]->(p:Process)-[:EMITTED]->(e:FileCreated)-[:AFFECTED]->(f:File)
+                WHERE datetime(e.timestamp) >= datetime() - duration({minutes: $minutes})
+                RETURN e
+                ",
+
+            QueryType.GetAllProcessByClient =>
+                @"
+                MATCH (c:Client {id: $clientId})-[:HAS]->(p:Process)-[:EMITTED]->(e:FileCreated)-[:AFFECTED]->(f:File)
+                WHERE datetime(e.timestamp) >= datetime() - duration({minutes: $minutes})
+                RETURN
+                    c.id AS ClientId,
+                    p.guid AS ProcessGuid,
+                    e.id AS EventId,
+                    e.timestamp AS EventTimestamp,
+                    f.path AS FilePath
+                ORDER BY e.timestamp DESC
+                ",
+
+            QueryType.GetAllProcessCreatedSpecificFile =>
+                @"
+                MATCH (p:Process)-[:EMITTED]->(e:FileCreated)-[:AFFECTED]->(f:File { path: $filePath })
+                WHERE datetime(e.timestamp) >= datetime() - duration({ minutes: $minutes })
+                RETURN
+                    p.guid AS ProcessGuid,
+                    p.name AS ProcessName,
+                    e.timestamp AS Timestamp
+                ORDER BY e.timestamp DESC
+                ",
+
+            QueryType.GetAllReadedFiles =>
+                @"
+                MATCH (p:Process)-[:EMITTED]->(e:FileCreated)-[:AFFECTED]->(f:File)
+                WHERE datetime(e.timestamp) >= datetime() - duration({minutes: $minutes})
+                RETURN
+                    p.guid AS ProcessGuid,
+                    p.name AS ProcessName,
+                    e.timestamp AS Timestamp
+                ORDER BY e.timestamp DESC
+                ",
+
+            _ => string.Empty
+        };
+    }
+}
