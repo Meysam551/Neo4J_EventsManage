@@ -30,7 +30,7 @@ public class AMPEvent
     public string ToType { get; private set; } = string.Empty;
     public string Timestamp { get; set; } = string.Empty;
 
-    public AMPEvent(string clientId, string eventId, string @event, string trigger, string processName, string fromChainId, string toChainId, string fromType, string toType, string @timeStamp)
+    public AMPEvent(string clientId, string eventId, string @event, string trigger, string processName, string fromChainId, string toChainId, string fromType, string toType, string @timeStamp, string filePath, string fileName)
     {
         ClientId = clientId;
         EventId = eventId;
@@ -42,6 +42,8 @@ public class AMPEvent
         FromType = fromType;
         ToType = toType;
         Timestamp = @timeStamp;
+        FilePath = filePath;
+        FileName = fileName;
     }
 
     public AMPEvent(string clientId, string processName, string @timeStamp)

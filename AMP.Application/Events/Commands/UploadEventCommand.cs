@@ -1,120 +1,170 @@
-﻿using AMP.Domain.Contracts;
+﻿
+using AMP.Domain.Contracts;
 using AMP.Domain.Entities;
 using ErrorOr;
 using MediatR;
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 
 namespace AMP.Application.Events;
 
 public sealed record UploadEventCommand(string Json, string query) : IRequest<ErrorOr<(bool, List<TimeSpan>)>>;
 
-internal sealed class UploadEventCommandHandler : IRequestHandler<UploadEventCommand, ErrorOr<(bool, List<TimeSpan>)>>  
+internal sealed class UploadEventCommandHandler : IRequestHandler<UploadEventCommand, ErrorOr<(bool, List<TimeSpan>)>>
 {
     private readonly IAmpEventRepository _eventRepository;
-    private readonly ILogger<UploadEventCommandHandler> _logger;
 
-    // inject repository service and logger
-    public UploadEventCommandHandler(IAmpEventRepository eventRepository, ILogger<UploadEventCommandHandler> logger)
+    // inject repository service
+    public UploadEventCommandHandler(IAmpEventRepository eventRepository)
     {
-        _eventRepository = eventRepository;
-        _logger = logger;
+        this._eventRepository = eventRepository;
     }
 
     public async Task<ErrorOr<(bool, List<TimeSpan>)>> Handle(UploadEventCommand request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.Json))
-        {
-            _logger.LogWarning("Empty JSON payload in {Command}", nameof(UploadEventCommand));
-            return (false, new List<TimeSpan>());
-        }
-
         int totalAffected = 0;
         const int batchSize = 100;
-        var batch = new List<AMPEvent>(batchSize);
+        var batch = new List<AMPEvent>();
 
-        try
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(request.Json));
+        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Array) return (false, null);
+
+        var arrayLength = root.EnumerateArray().Count();
+
+        var timings = new List<TimeSpan>();
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+        foreach (var item in root.EnumerateArray())
         {
-            using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(request.Json));
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            if (!item.TryGetProperty("Client", out var client) || client.ValueKind != JsonValueKind.Object)
+                continue;
 
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Array)
+            //var to = item.TryGetProperty("Process", out var to1) ? to1.GetString()! : "Unknown";
+
+            var to = item.GetProperty("To");   // Could contain multiple children
+
+            JsonElement? process = null;
+            JsonElement? file = null;
+            JsonElement? service = null;
+            JsonElement? autorun = null;
+
+            // Output values
+            string? processName = null;
+            string? fileName = null;
+            string? filePath = null;
+
+            // Enumerate all children under "To"
+            foreach (var child in to.EnumerateObject())
             {
-                _logger.LogWarning("Expected JSON array root in {Command}", nameof(UploadEventCommand));
-                return (false, new List<TimeSpan>());
-            }
+                var name = child.Name;
+                var value = child.Value;
 
-            var timings = new List<TimeSpan>();
-            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+                if (value.ValueKind != JsonValueKind.Object)
+                    continue; // Skip invalid items
 
-            static string GetStringOrDefault(JsonElement elem, string name, string defaultValue = "Unknown")
-            {
-                if (elem.ValueKind == JsonValueKind.Object && elem.TryGetProperty(name, out var prop))
+                switch (name)
                 {
-                    if (prop.ValueKind == JsonValueKind.String)
-                        return prop.GetString() ?? defaultValue;
+                    case "Process":
+                        process = value;
 
-                    // For numbers/objects, use raw text
-                    return prop.ToString();
+                        // Safe extraction
+                        if (value.TryGetProperty("Name", out var pn))
+                            processName = pn.GetString();
+
+                        // If process has file
+                        if (value.TryGetProperty("File", out var pf) &&
+                            pf.ValueKind == JsonValueKind.Object)
+                        {
+                            file = pf;
+                            if (pf.TryGetProperty("Name", out var fn))
+                                fileName = fn.GetString();
+
+                            if (pf.TryGetProperty("Path", out var fp))
+                                filePath = fp.GetString();
+                        }
+                        break;
+
+                    case "File":
+                        file = value;
+
+                        if (value.TryGetProperty("Name", out var fn2))
+                            fileName = fn2.GetString();
+
+                        if (value.TryGetProperty("Path", out var fp2))
+                            filePath = fp2.GetString();
+                        break;
+
+                    case "Service":
+                        service = value;
+                        break;
+
+                    case "Autorun":
+                        autorun = value;
+                        break;
+
+                    default:
+                        // Unknown types safely ignored
+                        break;
                 }
-                return defaultValue;
             }
 
-            foreach (var item in root.EnumerateArray())
-            {
-                cancellationToken.ThrowIfCancellationRequested();
+            var model = new AMPEvent(
+                clientId: client.TryGetProperty("ID", out var cId) ? cId.GetString()! : "Unknown",
+                eventId: item.TryGetProperty("FromChainId", out var evtId) ? evtId.GetString()! : "Unknown",
+                @event: item.TryGetProperty("Event", out var evt) ? evt.GetString()! : "Unknown",
+                trigger: item.TryGetProperty("Trigger", out var trg) ? trg.GetString()! : "Unknown",
+                processName: processName!,
+                fromChainId: item.TryGetProperty("FromChainId", out var fromId) ? fromId.GetString() ?? Guid.NewGuid().ToString() : Guid.NewGuid().ToString(),
+                toChainId: item.TryGetProperty("ToChainId", out var toId) ? toId.GetString() ?? Guid.NewGuid().ToString() : Guid.NewGuid().ToString(),
+                fromType: item.TryGetProperty("FromType", out var fType) ? fType.GetString() ?? "Unknown" : "Unknown",
+                toType: item.TryGetProperty("ToType", out var tType) ? tType.GetString() ?? "Unknown" : "Unknown",
+                timeStamp: item.TryGetProperty("@timestamp", out var ts) ? ts.GetString() ?? "Unknown" : "Unknown",
+                filePath: filePath!,
+                fileName: fileName!
+            );
 
-                if (!item.TryGetProperty("Client", out var client) || client.ValueKind != JsonValueKind.Object)
-                    continue;
+            batch.Add(model);
 
-                var model = new AMPEvent(
-                    clientId: GetStringOrDefault(client, "ID"),
-                    eventId: GetStringOrDefault(item, "EventID"),
-                    @event: GetStringOrDefault(item, "Event"),
-                    trigger: GetStringOrDefault(item, "Trigger"),
-                    processName: GetStringOrDefault(item, "Name"),
-                    fromChainId: GetStringOrDefault(item, "FromChainId", Guid.NewGuid().ToString()),
-                    toChainId: GetStringOrDefault(item, "ToChainId", Guid.NewGuid().ToString()),
-                    fromType: GetStringOrDefault(item, "FromType"),
-                    toType: GetStringOrDefault(item, "ToType"),
-                    @timeStamp: GetStringOrDefault(item, "@timestamp")
-                );
-
-                batch.Add(model);
-
-                if (batch.Count >= batchSize)
-                {
-                    stopwatch.Stop();
-                    timings.Add(stopwatch.Elapsed);
-
-                    // Allow repository to be awaited with cancellation cooperative checks
-                    totalAffected += await _eventRepository.CreateEventsAsync(batch, request.query);
-
-                    batch.Clear();
-                    stopwatch.Restart();
-                }
-            }
-
-            // Process remaining items
-            if (batch.Count > 0)
+            // When we reach 100 items
+            if (batch.Count >= batchSize)
             {
                 stopwatch.Stop();
+
+                // Store the time spent on this batch
                 timings.Add(stopwatch.Elapsed);
 
+                // Process batch
                 totalAffected += await _eventRepository.CreateEventsAsync(batch, request.query);
+
                 batch.Clear();
+
+                // Restart timer for next 100 items
+                stopwatch.Restart();
             }
-
-            foreach (var t in timings)
-                _logger.LogInformation("Batch processed in {Seconds:F2} sec", t.TotalSeconds);
-
-            return (totalAffected > 0, timings);
         }
-        catch (JsonException jex)
+
+        // Process any remaining items
+        if (batch.Count > 0)
         {
-            _logger.LogError(jex, "Failed to parse JSON in {Command}", nameof(UploadEventCommand));
-            return (false, new List<TimeSpan>());
+            stopwatch.Stop();
+            timings.Add(stopwatch.Elapsed);
+
+            totalAffected += await _eventRepository.CreateEventsAsync(batch, request.query);
         }
+
+
+        // insert remaining items
+        //if (batch.Count > 0)
+        //    totalAffected += await _eventRepository.CreateEventsAsync(batch, request.query);
+
+        foreach (var t in timings)
+        {
+            Console.WriteLine($"Batch took: {t.TotalSeconds:F2} sec");
+        }
+
+        return (totalAffected > 0, timings);
     }
+
 }

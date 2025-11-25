@@ -3,6 +3,7 @@ using AMP.Application.Events;
 using AMP.Domain.Contracts;
 using ErrorOr;
 using MediatR;
+using Neo4j.Driver;
 
 namespace AMP.Application;
 
@@ -17,25 +18,18 @@ internal sealed class GetAllReadedFilesQueryHandler : IRequestHandler<GetAllRead
         this._eventRepository = eventRepository;
     }
 
-    public async Task<ErrorOr<IReadOnlyList<EventNodeDto>>> Handle(
-        GetAllReadedFilesQuery request,
-        CancellationToken cancellationToken)
+    public async Task<ErrorOr<IReadOnlyList<EventNodeDto>>> Handle(GetAllReadedFilesQuery request, CancellationToken cancellationToken)
     {
-        var result = await _eventRepository.GetAllReadedFiles(request.query, request.Min);
-
-        if (result is null || !result.Any())
-            return Error.NotFound("No registered node!");
-
-        IReadOnlyList<EventNodeDto> list = result
-            .Select(x => new EventNodeDto
-            {
-                ClientId = x.ClientId,
-                ProcessName = x.ProcessName,
-                Timestamp = Convert.ToDateTime(x.Timestamp)
-            })
-            .ToList(); 
+        var nodes = await _eventRepository.GetAllReadedFiles(request.query, request.Min);
+        if (nodes is null || !nodes.Any()) return Error.NotFound($"No registered node!");
+        IReadOnlyList<EventNodeDto> list = nodes.Select(record => new EventNodeDto
+        {
+            ClientId = record["c"].As<string>(),
+            FromChainId = record["fromNode"].As<string>(),
+            ToChainId = record["toNode"].As<string>(),
+            Event = record["e"].As<string>()
+        }).ToList();
 
         return ErrorOrFactory.From(list);
     }
-
 }

@@ -12,4 +12,6 @@ public class EventNodeDto
     public string FromType { get; set; } = string.Empty;
     public string ToType { get; set; } = string.Empty;
     public DateTime? Timestamp { get; set; } = new();
+    public string FilePath { get; set; } = string.Empty;
+    public string ProcessGuid { get; set; } = string.Empty;
 }

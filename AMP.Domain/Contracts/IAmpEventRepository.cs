@@ -12,9 +12,9 @@ public interface IAmpEventRepository
     Task<IEnumerable<IRecord>> GetRecentEventsAsync(string query, int minutes = 10);
     Task<long> GetRecentEventsCountAsync(int minutes = 10);
     Task<IEnumerable<IRecord>> GetRecentEventsDetailedAsync(int minutes = 10);
-    Task<IEnumerable<AMPEvent>> GetEventsByClientAsync(string query, string clientId, int minutes = 10);
+    Task<IEnumerable<IRecord>> GetEventsByClientAsync(string query, string clientId, int minutes = 10);
     Task<IEnumerable<IRecord>> GetEventsByProcessAsync(string processGuid, int minutes = 10);
     Task<IEnumerable<IRecord>> GetAllProcessCreatedUniqFile(int minutes = 10);
     Task<IEnumerable<IRecord>> GetAllProcessCreatedSpecificFile(string query, string filePath, int minutes = 10);
-    Task<IReadOnlyList<AMPEvent>> GetAllReadedFiles(string query, int minutes = 10);
+    Task<IReadOnlyList<IRecord>> GetAllReadedFiles(string query, int minutes = 10);
 }

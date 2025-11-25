@@ -24,10 +24,9 @@ internal sealed class GetAllProcessCreatedSpecificFileQueryHandler : IRequestHan
         if (nodes is null) return Error.NotFound(description: "No events found for the specified file.");
         IReadOnlyList<EventNodeDto> result = nodes.Select(record => new EventNodeDto
         {
-            ClientId = record["c"].As<string>(),
-            FromChainId = record["fromNode"].As<string>(),
-            ToChainId = record["toNode"].As<string>(),
-            Event = record["e"].As<string>()
+            FromChainId = record["ProcessGuid"].As<string>(),
+            ProcessName = record["ProcessName"].As<string>(),
+            Timestamp = record["Timestamp"].As<DateTime>()
         }).ToList();
 
         return ErrorOrFactory.From(result);

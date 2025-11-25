@@ -53,7 +53,9 @@ public sealed class CreateEventCommandHandler : IRequestHandler<CreateEventComma
                     toChainId: item.TryGetValue("ToChainId", out var toId) ? toId.ToString() ?? Guid.NewGuid().ToString() : Guid.NewGuid().ToString(),
                     fromType: item.TryGetValue("FromType", out var fType) ? fType.ToString() ?? "Unknown" : "Unknown",
                     toType: item.TryGetValue("ToType", out var tType) ? tType.ToString() ?? "Unknown" : "Unknown",
-                    timeStamp: item.TryGetValue("@timestamp", out var ts) ? ts.ToString() ?? "Unknown" : "Unknown"
+                    timeStamp: item.TryGetValue("@timestamp", out var ts) ? ts.ToString() ?? "Unknown" : "Unknown",
+                    filePath: "",
+                    fileName: ""
                 );
 
                 batch.Add(model);

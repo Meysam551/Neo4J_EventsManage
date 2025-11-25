@@ -1,5 +1,5 @@
 ﻿@page "/readquery"
-@using AMP.Shared.enums
+@namespace AMP.BlazorUI.Pages
 @rendermode InteractiveServer
 
 <div class="row">
@@ -15,9 +15,13 @@
 </div>
 <hr />
 <div class="row">
-    <div class="col-md-7">
+    <div class="col-md-6">
         <h3 class="mb-3">File Name :</h3>
         <InputText @bind-Value="FileName" class="form-control"></InputText>
+    </div>
+    <div class="col-md-6">
+        <h3 class="mb-3">Client Id :</h3>
+        <InputText @bind-Value="ClientId" class="form-control"></InputText>
     </div>
     <div class="col-md-3">
         <h3 class="mb-3">Minutes left :</h3>
@@ -50,93 +54,99 @@
 <div class="clearfix">&nbsp;</div>
 <div class="row">
     <div class="col-md-12">
-        <button class="btn btn-info" @onclick="ExecuteCyoherQuery" > Execute query</button>
+        <button class="btn btn-info" @onclick="ExecuteCyoherQuery"> Execute query</button>
     </div>
 </div>
-
-@code {
-    private string CypherQuery { get; set; } = string.Empty;
-    private string FileName { get; set; } = string.Empty;
-    private int Min { get; set; } = 10;
-
-    private QueryType? _selectedQueryType;
-    private QueryType? SelectedQueryType
-    {
-        get => _selectedQueryType;
-        set
+<div class="clearfix">&nbsp;</div>
+<div class="row">
+    <div class="table-responsive col-md-12">
+        @if (queryResult != null && queryResult.Any())
         {
-            _selectedQueryType = value;
-            OnQueryTypeChanged();   // auto-run when dropdown changes
+            <table class="table table-bordered table-responsive-md">
+                <thead>
+                    <tr>
+                        @if (queryResult.Any(x => !string.IsNullOrEmpty(x.ClientId)))
+                        {
+                            <th>ClientId</th>
+                        }
+                        @if (queryResult.Any(x => !string.IsNullOrEmpty(x.Event)))
+                        {
+                            <th>Event</th>
+                        }
+                        @if (queryResult.Any(x => !string.IsNullOrEmpty(x.Trigger)))
+                        {
+                            <th>Trigger</th>
+                        }
+                        @if (queryResult.Any(x => !string.IsNullOrEmpty(x.ProcessName)))
+                        {
+                            <th>ProcessName</th>
+                        }
+                        @if (queryResult.Any(x => !string.IsNullOrEmpty(x.FromChainId)))
+                        {
+                            <th>FromChainId</th>
+                        }
+                        @if (queryResult.Any(x => !string.IsNullOrEmpty(x.ToChainId)))
+                        {
+                            <th>ToChainId</th>
+                        }
+                        @if (queryResult.Any(x => !string.IsNullOrEmpty(x.FromType)))
+                        {
+                            <th>FromType</th>
+                        }
+                        @if (queryResult.Any(x => !string.IsNullOrEmpty(x.ToType)))
+                        {
+                            <th>ToType</th>
+                        }
+                        @if (queryResult.Any(x => x.Timestamp != null))
+                        {
+                            <th>Timestamp</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in queryResult)
+                    {
+                        <tr>
+                            @if (!string.IsNullOrEmpty(item.ClientId))
+                            {
+                                <td>@item.ClientId</td>
+                            }
+                            @if (!string.IsNullOrEmpty(item.Event))
+                            {
+                                <td>@item.Event</td>
+                            }
+                            @if (!string.IsNullOrEmpty(item.Trigger))
+                            {
+                                <td>@item.Trigger</td>
+                            }
+                            @if (!string.IsNullOrEmpty(item.ProcessName))
+                            {
+                                <td>@item.ProcessName</td>
+                            }
+                            @if (!string.IsNullOrEmpty(item.FromChainId))
+                            {
+                                <td>@item.FromChainId</td>
+                            }
+                            @if (!string.IsNullOrEmpty(item.ToChainId))
+                            {
+                                <td>@item.ToChainId</td>
+                            }
+                            @if (!string.IsNullOrEmpty(item.FromType))
+                            {
+                                <td>@item.FromType</td>
+                            }
+                            @if (!string.IsNullOrEmpty(item.ToType))
+                            {
+                                <td>@item.ToType</td>
+                            }
+                            @if (item.Timestamp != null)
+                            {
+                                <td>@item.Timestamp</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
         }
-    }
-    private string QueryText { get; set; } = string.Empty;
-
-    private List<TimeSpan> times = new();
-    private string ReadedData = string.Empty;
-    private bool IsLoading = false;
-
-    [Inject]
-    private IExecuteCypherQueryService executeCypherQueryService { get; set; } = default!;
-
-    private async Task ExecuteCyoherQuery()
-    {
-        var result = await executeCypherQueryService.ExecuteQueryAsync(SelectedQueryType!.Value, QueryText, FileName, "", 10);
-        var a = result;
-    }
-
-    private void OnQueryTypeChanged()
-    {
-        if (SelectedQueryType is null)
-        {
-            QueryText = string.Empty;
-            return;
-        }
-
-        QueryText = SelectedQueryType switch
-        {
-            QueryType.GetAllRecentProcess => 
-                @"
-                MATCH (c:Client)-[:HAS]->(p:Process)-[:EMITTED]->(e:FileCreated)-[:AFFECTED]->(f:File)
-                WHERE datetime(e.timestamp) >= datetime() - duration({minutes: $minutes})
-                RETURN e
-                ",
-
-            QueryType.GetAllProcessByClient =>
-                @"
-                MATCH (c:Client {id: $clientId})-[:HAS]->(p:Process)-[:EMITTED]->(e:FileCreated)-[:AFFECTED]->(f:File)
-                WHERE datetime(e.timestamp) >= datetime() - duration({minutes: $minutes})
-                RETURN
-                    c.id AS ClientId,
-                    p.guid AS ProcessGuid,
-                    e.id AS EventId,
-                    e.timestamp AS EventTimestamp,
-                    f.path AS FilePath
-                ORDER BY e.timestamp DESC
-                ",
-
-            QueryType.GetAllProcessCreatedSpecificFile =>
-                @"
-                MATCH (p:Process)-[:EMITTED]->(e:FileCreated)-[:AFFECTED]->(f:File { path: $filePath })
-                WHERE datetime(e.timestamp) >= datetime() - duration({ minutes: $minutes })
-                RETURN
-                    p.guid AS ProcessGuid,
-                    p.name AS ProcessName,
-                    e.timestamp AS Timestamp
-                ORDER BY e.timestamp DESC
-                ",
-
-            QueryType.GetAllReadedFiles =>
-                @"
-                MATCH (p:Process)-[:EMITTED]->(e:FileCreated)-[:AFFECTED]->(f:File)
-                WHERE datetime(e.timestamp) >= datetime() - duration({minutes: $minutes})
-                RETURN
-                    p.guid AS ProcessGuid,
-                    p.name AS ProcessName,
-                    e.timestamp AS Timestamp
-                ORDER BY e.timestamp DESC
-                ",
-
-            _ => string.Empty
-        };
-    }
-}
+    </div>
+</div>

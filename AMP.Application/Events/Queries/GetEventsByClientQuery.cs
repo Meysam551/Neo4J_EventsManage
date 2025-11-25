@@ -3,6 +3,7 @@ using AMP.Application.Events;
 using AMP.Domain.Contracts;
 using ErrorOr;
 using MediatR;
+using Neo4j.Driver;
 
 namespace AMP.Application;
 
@@ -17,28 +18,16 @@ internal sealed class GetEventsByClientQueryHandler : IRequestHandler<GetEventsB
         this._ampEventRepository = ampEventRepository;
     }
 
-    public async Task<ErrorOr<IReadOnlyList<EventNodeDto>>> Handle(
-        GetEventsByClientQuery request,
-        CancellationToken cancellationToken)
+    public async Task<ErrorOr<IReadOnlyList<EventNodeDto>>> Handle(GetEventsByClientQuery request, CancellationToken cancellationToken)
     {
-        var result = await _ampEventRepository.GetEventsByClientAsync(
-            request.query,
-            request.ClientId,
-            request.Min);
-
-        if (result is null || !result.Any())
-            return Error.NotFound("No events found for the client");
-
-        IReadOnlyList<EventNodeDto> list = result
-            .Select(x => new EventNodeDto
-            {
-                ClientId = x.ClientId,
-                ProcessName = x.ProcessName,
-                Timestamp = Convert.ToDateTime(x.Timestamp)
-            })
-            .ToList();
-
+        var nodes = await _ampEventRepository.GetEventsByClientAsync(request.query, request.ClientId, request.Min);
+        if (nodes is null) return Error.NotFound(description: "No events found for the client");
+        IReadOnlyList<EventNodeDto> list = nodes.Select(record => new EventNodeDto
+        {
+            ClientId = record["ClientId"].As<string>(),
+            ProcessGuid = record["ProcessGuid"].As<string>(),
+            Timestamp = record["EventTimestamp"].As<DateTime>()
+        }).ToList();
         return ErrorOrFactory.From(list);
     }
-
 }

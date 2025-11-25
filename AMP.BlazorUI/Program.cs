@@ -8,7 +8,6 @@ using Blazored.Toast;
 using MediatR;
 using Microsoft.Extensions.Options;
 using Neo4j.Driver;
-using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -36,6 +35,8 @@ builder.Services.AddSingleton<IDriver>(sp =>
     return GraphDatabase.Driver(options.Uri, AuthTokens.Basic(options.User, options.Password));
 });
 
+builder.Services.AddSingleton<Neo4jInitializer>();
+
 builder.Services.AddScoped<IAmpEventRepository, AmpEventRepository>();
 
 
@@ -43,13 +44,6 @@ builder.Services.AddServerSideBlazor()
     .AddCircuitOptions(options => { options.DetailedErrors = true; });
 
 builder.Services.AddBlazoredToast();
-
-Log.Logger = new LoggerConfiguration()
-    .WriteTo.File(
-        "logs/log.txt",
-        rollingInterval: RollingInterval.Day,
-        retainedFileCountLimit: 7)
-    .CreateLogger();
 
 var app = builder.Build();
 

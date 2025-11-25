@@ -16,12 +16,12 @@ public class AmpEventRepository : IAmpEventRepository
     public AmpEventRepository(IDriver driver, IOptions<Neo4jOptions> options)
     {
         this._driver = driver;
-        this._database =  options.Value.Database;
+        this._database = options.Value.Database;
     }
 
     private async Task CreateDatabaseIfNotExists(string dbName)
     {
-        await using var session = _driver.AsyncSession(o => o.WithDatabase("system"));
+        await using var session = _driver.AsyncSession(o => o.WithDatabase(dbName));
 
         // check database existence
         var exists = await session.ExecuteReadAsync(async tx =>
@@ -53,7 +53,7 @@ public class AmpEventRepository : IAmpEventRepository
         if (!_dbIsExists)
             await CreateDatabaseIfNotExists(_database);
 
-        // Convert AMPEvent → dictionary for Neo4j (NO anonymous types)
+        // Convert AMPEvent → dictionary for Neo4j
         var neoBatch = batch.Select(x => new Dictionary<string, object>
         {
             ["clientId"] = x.ClientId,
@@ -63,7 +63,9 @@ public class AmpEventRepository : IAmpEventRepository
             ["fromType"] = x.FromType,
             ["toType"] = x.ToType,
             ["timestamp"] = x.Timestamp,
-            ["processName"] = x.ProcessName  
+            ["processName"] = x.ProcessName,
+            ["filePath"] = x.FilePath,
+            ["fileName"] = x.FileName
         }).ToList();
 
         // Create parameters for UNWIND
@@ -164,11 +166,11 @@ public class AmpEventRepository : IAmpEventRepository
         }
     }
 
-    public async Task<IEnumerable<AMPEvent>> GetEventsByClientAsync(string query, string clientId, int minutes = 10)
+    public async Task<IEnumerable<IRecord>> GetEventsByClientAsync(string query, string clientId, int minutes = 10)
     {
         var parameters = new
         {
-            slientId = clientId,
+            clientId = clientId,
             minutes = minutes
         };
 
@@ -176,22 +178,8 @@ public class AmpEventRepository : IAmpEventRepository
 
         try
         {
-            var cursor = await session.RunAsync(query, parameters);
-
-            var events = new List<AMPEvent>();
-
-            await cursor.ForEachAsync(record =>
-            {
-                var evt = new AMPEvent(
-                    clientId: record["ClientId"].As<string>(),
-                    processName: record["ProcessName"].As<string>(),
-                    timeStamp: record["Timestamp"].As<string>()
-                );
-
-                events.Add(evt);
-            });
-
-            return events;
+            var result = await session.RunAsync(query, parameters);
+            return await result.ToListAsync();
         }
         finally
         {
@@ -287,7 +275,7 @@ public class AmpEventRepository : IAmpEventRepository
     }
 
 
-    public async Task<IReadOnlyList<AMPEvent>> GetAllReadedFiles(string query, int minutes = 10)
+    public async Task<IReadOnlyList<IRecord>> GetAllReadedFiles(string query, int minutes = 10)
     {
         var parameters = new
         {
@@ -298,22 +286,24 @@ public class AmpEventRepository : IAmpEventRepository
 
         try
         {
-            var cursor = await session.RunAsync(query, parameters);
+            var result = await session.RunAsync(query, parameters);
 
-            var events = new List<AMPEvent>();
+            //var events = new List<AMPEvent>();
 
-            await cursor.ForEachAsync(record =>
-            {
-                var evt = new AMPEvent(
-                    clientId: record["ClientId"].As<string>(),
-                    processName: record["ProcessName"].As<string>(),
-                    timeStamp: record["Timestamp"].As<string>()
-                );
+            //await cursor.ForEachAsync(record =>
+            //{
+            //    var evt = new AMPEvent(
+            //        clientId: record["ClientId"].As<string>(),
+            //        processName: record["ProcessName"].As<string>(),
+            //        timeStamp: record["Timestamp"].As<string>()
+            //    );
 
-                events.Add(evt);
-            });
+            //    events.Add(evt);
+            //});
 
-            return events;
+            //return events;
+
+            return await result.ToListAsync();
         }
         finally
         {
